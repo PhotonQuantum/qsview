@@ -101,6 +101,41 @@ ShellRoot {
             DragHandler {
                 target: container
             }
+
+            // Close button
+            Rectangle {
+                id: closeButton
+                width: 30
+                height: 30
+                radius: 15
+                color: "#80000000" // Semi-transparent black
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 20
+
+                Text {
+                    text: "✕"
+                    font.pixelSize: 15
+                    font.bold: true
+                    color: "white"
+                    anchors.centerIn: parent
+                }
+
+                TapHandler {
+                    onTapped: Qt.quit()
+                }
+
+                // Hover effect
+                HoverHandler {
+                    id: hoverHandler
+                }
+
+                opacity: hoverHandler.hovered ? 0.9 : 0.6
+
+                Behavior on opacity {
+                    NumberAnimation { duration: 150 }
+                }
+            }
         }
     }
 }
