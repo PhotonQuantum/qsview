@@ -35,6 +35,12 @@ ShellRoot {
             width: img.sourceSize.width * win.zoomLevel
             height: img.sourceSize.height * win.zoomLevel
 
+            Component.onCompleted: {
+                // Center the image on screen (use screen dimensions, not window)
+                x = (win.screen.width - width) / 2
+                y = (win.screen.height - height) / 2
+            }
+
             Image {
                 id: img
                 source: win.imagePath
