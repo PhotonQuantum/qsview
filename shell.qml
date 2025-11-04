@@ -46,8 +46,6 @@ ShellRoot {
             }
         }
 
-        // TODO: Implement proper nested Region mask
-        // For now, no mask - entire window is interactive
         mask: Region { 
             regions: viewerRegions.instances
         }
