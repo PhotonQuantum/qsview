@@ -3,30 +3,27 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
 import QtQuick
-import QtQuick.Layouts
 
 ShellRoot {
+    FileModel {
+        id: fileModel
+    }
+
     PanelWindow {
         id: win
 
-        property var imagePath: ""
-        property real zoomLevel: 1.0
-        property real minZoom: 0.1
-        property real maxZoom: 5.0
-        property real zoomStep: 0.1
-
-        visible: imagePath !== ""
+        // Window is visible when there are files loaded
+        visible: fileModel.count > 0
 
         IpcHandler {
             target: "viewer"
 
             function load(path: string): void {
-                win.imagePath = path;
-                win.zoomLevel = 1.0;
+                fileModel.addFile(path);
             }
         }
 
-        // Make panel fill entire screen (no resize = no flickering)
+        // Make panel fill entire screen
         anchors.left: true
         anchors.right: true
         anchors.top: true
@@ -35,209 +32,62 @@ ShellRoot {
         // Transparent background
         color: "transparent"
 
-        // Region mask - only image area is interactive, clicks outside pass through
-        mask: Region {
-            item: container
+        Variants {
+            id: viewerRegions
+            model: win.activeViewers
+            delegate: Region {
+                required property Item modelData
+                Region {
+                    x: modelData.x
+                    y: modelData.y
+                    width: modelData.width
+                    height: modelData.height
+                }
+            }
         }
 
-        HoverHandler {
-            id: winHoverHandler
+        // TODO: Implement proper nested Region mask
+        // For now, no mask - entire window is interactive
+        mask: Region { 
+            regions: viewerRegions.instances
         }
 
-        Item {
-            id: container
+        property list<ImageViewer> activeViewers : []
 
-            // Size container based on image dimensions and zoom (no longer affects window size)
-            width: img.sourceSize.width * win.zoomLevel
-            height: img.sourceSize.height * win.zoomLevel
+        // Create ImageViewer instances for each file
+        Repeater {
+            id: imageViewerRepeater
+            model: fileModel.files
 
-            Image {
-                id: img
-                source: win.imagePath
-                anchors.fill: parent
+            delegate: ImageViewer {
+                required property var modelData
 
-                onSourceSizeChanged: {
-                    // Re-center image when source size changes (new image loaded)
-                    container.x = (win.screen.width - img.sourceSize.width) / 2;
-                    container.y = (win.screen.height - img.sourceSize.height) / 2;
+                Component.onCompleted: {
+                    win.activeViewers.push(this);
                 }
 
-                // Use actual image dimensions
-                fillMode: Image.PreserveAspectFit
-
-                // Smooth scaling for better quality
-                smooth: true
-                mipmap: true
-
-                onStatusChanged: {
-                    if (status == Image.Error) {
-                        console.log("Error loading image:", win.imagePath);
-                    }
-                }
-            }
-
-            WheelHandler {
-                onWheel: event => {
-                    var delta = event.angleDelta.y / 120;
-                    var newZoom = win.zoomLevel + (delta * win.zoomStep);
-                    win.zoomLevel = Math.max(win.minZoom, Math.min(win.maxZoom, newZoom));
-                }
-            }
-
-            PinchHandler {
-                // Disable default transform handling - we handle zoom manually
-                target: null
-
-                property real pinchStartZoom: 1.0
-                property point centroidStart: Qt.point(0, 0)
-                property point containerPosStart: Qt.point(0, 0)
-
-                onActiveChanged: {
-                    if (active) {
-                        pinchStartZoom = win.zoomLevel;
-                        centroidStart = centroid.position;
-                        containerPosStart = Qt.point(container.x, container.y);
-                    }
+                Component.onDestruction: {
+                    // Remove from active viewers list
+                    win.activeViewers = win.activeViewers.filter(v => v !== this);
                 }
 
-                onScaleChanged: {
-                    var newZoom = pinchStartZoom * activeScale;
+                x: modelData.modelX
+                y: modelData.modelY
+                z: modelData.modelZ
 
-                    // Update zoom
-                    win.zoomLevel = Math.max(win.minZoom, Math.min(win.maxZoom, newZoom));
+                filePath: modelData.filePath
+                fileIndex: modelData.index
 
-                    var effectiveZoom = win.zoomLevel / pinchStartZoom;
-
-                    // Adjust container position to keep centroid point fixed
-                    container.x = containerPosStart.x - centroidStart.x * (effectiveZoom - 1);
-                    container.y = containerPosStart.y - centroidStart.y * (effectiveZoom - 1);
-                }
-            }
-
-            DragHandler {
-                target: container
-            }
-
-            // Close button
-            Rectangle {
-                id: closeButton
-                width: 26
-                height: 26
-                radius: 13
-                color: '#ffffff' // Semi-transparent black
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 15
-
-                Text {
-                    text: "✕"
-                    font.pixelSize: 15
-                    font.bold: true
-                    color: "black"
-                    anchors.centerIn: parent
+                onZChanged: {
+                   console.log("Viewer", modelData.index, "z changed to:", z);
                 }
 
-                TapHandler {
-                    onTapped: {
-                        win.imagePath = "";
-                    }
+                onRequestToTop: {
+                    fileModel.bringToFront(modelData.index);
                 }
 
-                // Hover effect
-                HoverHandler {
-                    id: hoverHandler
-                }
-
-                opacity: hoverHandler.hovered ? 1 : 0.8
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: 150
-                    }
-                }
-            }
-
-            // Drag-to-external-app button
-            Rectangle {
-                id: dragButton
-                width: 100
-                height: 30
-                radius: 15
-                color: "#ffffff" // Semi-transparent black
-                anchors.bottom: parent.bottom
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.margins: 20
-
-                WrapperItem {
-                    anchors.fill: parent
-                    RowLayout {
-                        Text {
-                            text: "☰"
-                            font.pixelSize: 15
-                            font.bold: true
-                            color: "black"
-                            horizontalAlignment: Text.AlignHCenter
-                            Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Text {
-                            text: "Drag"
-                            font.pixelSize: 12
-                            color: "black"
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Text {
-                            text: "☰"
-                            font.pixelSize: 15
-                            font.bold: true
-                            color: "black"
-                            horizontalAlignment: Text.AlignHCenter
-                            Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                    }
-                }
-
-                // Drag properties for external app drag-and-drop
-                Drag.dragType: Drag.Automatic
-                Drag.supportedActions: Qt.CopyAction
-                Drag.mimeData: {
-                    "text/uri-list": "file://" + win.imagePath
-                }
-                Drag.imageSource: win.imagePath
-                Drag.imageSourceSize: Qt.size(128, 128)
-                Drag.active: exportDragHandler.active
-
-                Drag.onMimeDataChanged: {
-                    console.log("Drag mime data changed:", Drag.mimeData["text/uri-list"]);
-                }
-
-                Drag.onTargetChanged: {
-                    console.log("Drag target changed to", Drag.target);
-                }
-
-                Drag.onDragFinished: {
-                    if (!winHoverHandler.hovered) {
-                        win.imagePath = "";
-                    }
-                }
-
-                DragHandler {
-                    id: exportDragHandler
-                }
-
-                // Hover effect
-                HoverHandler {
-                    id: dragHoverHandler
-                    cursorShape: Qt.ClosedHandCursor
-                }
-
-                opacity: dragHoverHandler.hovered ? 1 : 0.8
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: 150
-                    }
+                onCloseRequested: closeIndex => {
+                    fileModel.removeFile(closeIndex);
                 }
             }
         }
